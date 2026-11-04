@@ -2950,6 +2950,7 @@ func main() {
 			"GrokApiKey":                 apiKey,
 			"AiApiUrl":                   getOption(db, "aiApiUrl", "https://api.groq.com/openai/v1/chat/completions"),
 			"AiModel":                    getOption(db, "aiModel", "llama-3.3-70b-versatile"),
+			"AiExtraSessionHeader":       getOption(db, "aiExtraSessionHeader", ""),
 			"AiTimeoutSeconds":           getOption(db, "aiTimeoutSeconds", "10"),
 			"AiProofreadMaxChars":        getOption(db, "aiProofreadMaxChars", "0"),
 			"AiProofreadMaxTokens":       getOption(db, "aiProofreadMaxTokens", "16384"),
@@ -3085,6 +3086,7 @@ func main() {
 		grokApiKey := c.PostForm("grokApiKey")
 		aiApiUrl := c.PostForm("aiApiUrl")
 		aiModel := c.PostForm("aiModel")
+		aiExtraSessionHeader := strings.TrimSpace(c.PostForm("aiExtraSessionHeader"))
 		aiThreshold := c.PostForm("aiThreshold")
 		aiTimeoutSeconds := normalizeAITimeoutSeconds(c.PostForm("aiTimeoutSeconds"))
 		aiProofreadMaxChars := normalizeAIProofreadMaxChars(c.PostForm("aiProofreadMaxChars"))
@@ -3185,6 +3187,7 @@ func main() {
 		setOption(db, "grokApiKey", grokApiKey)
 		setOption(db, "aiApiUrl", aiApiUrl)
 		setOption(db, "aiModel", aiModel)
+		setOption(db, "aiExtraSessionHeader", aiExtraSessionHeader)
 		setOption(db, "aiThreshold", aiThreshold)
 		setOption(db, "aiTimeoutSeconds", strconv.Itoa(aiTimeoutSeconds))
 		setOption(db, "aiProofreadMaxChars", strconv.Itoa(aiProofreadMaxChars))
@@ -3295,7 +3298,8 @@ func main() {
 		aiURL := strings.TrimSpace(getOption(db, "aiApiUrl", "https://api.groq.com/openai/v1/chat/completions"))
 		aiKey := strings.TrimSpace(getOption(db, "grokApiKey", ""))
 		aiModel := strings.TrimSpace(getOption(db, "aiModel", ""))
-		analysis, err := analyzeCloudflareAttackType(aiKey, aiURL, aiModel, req.Logs)
+		aiExtraSessionHeader := strings.TrimSpace(getOption(db, "aiExtraSessionHeader", ""))
+		analysis, err := analyzeCloudflareAttackType(aiKey, aiURL, aiExtraSessionHeader, aiModel, req.Logs)
 		if err != nil {
 			analysis = "AI 分析失败：" + err.Error()
 		}
@@ -3392,6 +3396,7 @@ func main() {
 		apiKey := strings.TrimSpace(c.PostForm("grokApiKey"))
 		apiURL := strings.TrimSpace(c.PostForm("aiApiUrl"))
 		model := strings.TrimSpace(c.PostForm("aiModel"))
+		extraSessionHeader := strings.TrimSpace(c.PostForm("aiExtraSessionHeader"))
 		timeoutSeconds := normalizeAITimeoutSeconds(c.PostForm("aiTimeoutSeconds"))
 		prompt := strings.TrimSpace(c.PostForm("aiCommentPrompt"))
 		if prompt == "" {
@@ -3409,7 +3414,7 @@ func main() {
 			testContent = "这是一条正常的测试评论，用于检测评论过滤 AI 接口是否可正常调用。"
 		}
 
-		score, err := checkSpamAITestComment(testContent, apiKey, apiURL, model, prompt, timeoutSeconds)
+		score, err := checkSpamAITestComment(testContent, apiKey, apiURL, extraSessionHeader, model, prompt, timeoutSeconds)
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{
 				"ok":      false,
@@ -3646,6 +3651,7 @@ func main() {
 		apiKey := strings.TrimSpace(getOption(db, "grokApiKey", ""))
 		apiURL := strings.TrimSpace(getOption(db, "aiApiUrl", "https://api.groq.com/openai/v1/chat/completions"))
 		model := strings.TrimSpace(getOption(db, "aiModel", ""))
+		extraSessionHeader := strings.TrimSpace(getOption(db, "aiExtraSessionHeader", ""))
 		timeoutSeconds := normalizeAITimeoutSeconds(getOption(db, "aiTimeoutSeconds", "10"))
 		if timeoutSeconds < 60 {
 			timeoutSeconds = 60
@@ -3656,7 +3662,7 @@ func main() {
 		}
 		maxTokens := normalizeAIProofreadMaxTokens(getOption(db, "aiProofreadMaxTokens", "16384"))
 
-		proofreadText, err := proofreadPostTextWithAI(text, apiKey, apiURL, model, prompt, maxTokens, timeoutSeconds)
+		proofreadText, err := proofreadPostTextWithAI(text, apiKey, apiURL, extraSessionHeader, model, prompt, maxTokens, timeoutSeconds)
 		if err != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
 			return
@@ -3725,13 +3731,14 @@ func main() {
 		apiKey := strings.TrimSpace(getOption(db, "grokApiKey", ""))
 		apiURL := strings.TrimSpace(getOption(db, "aiApiUrl", "https://api.groq.com/openai/v1/chat/completions"))
 		model := strings.TrimSpace(getOption(db, "aiModel", ""))
+		extraSessionHeader := strings.TrimSpace(getOption(db, "aiExtraSessionHeader", ""))
 		timeoutSeconds := normalizeAITimeoutSeconds(getOption(db, "aiTimeoutSeconds", "10"))
 		if timeoutSeconds < 60 {
 			timeoutSeconds = 60
 		}
 		maxTokens := normalizeAIProofreadMaxTokens(getOption(db, "aiProofreadMaxTokens", "16384"))
 
-		response, err := chatPostWithAI(messages, apiKey, apiURL, model, maxTokens, timeoutSeconds)
+		response, err := chatPostWithAI(messages, apiKey, apiURL, extraSessionHeader, model, maxTokens, timeoutSeconds)
 		if err != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
 			return
@@ -5220,19 +5227,19 @@ func extractSpamScore(content string) (int, bool) {
 	return score, true
 }
 
-func callAIChatCompletionText(apiKey, apiURL string, requestData map[string]interface{}) (string, error) {
-	return callAIChatCompletionTextWithTimeout(apiKey, apiURL, requestData, 10)
+func callAIChatCompletionText(apiKey, apiURL, sessionHeader string, requestData map[string]interface{}) (string, error) {
+	return callAIChatCompletionTextWithTimeout(apiKey, apiURL, sessionHeader, requestData, 10)
 }
 
-func callAIChatCompletionTextWithTimeout(apiKey, apiURL string, requestData map[string]interface{}, timeoutSeconds int) (string, error) {
-	return callAIChatCompletionTextInternal(apiKey, apiURL, requestData, timeoutSeconds, true)
+func callAIChatCompletionTextWithTimeout(apiKey, apiURL, sessionHeader string, requestData map[string]interface{}, timeoutSeconds int) (string, error) {
+	return callAIChatCompletionTextInternal(apiKey, apiURL, sessionHeader, requestData, timeoutSeconds, true)
 }
 
-func callAIChatCompletionFullTextWithTimeout(apiKey, apiURL string, requestData map[string]interface{}, timeoutSeconds int) (string, error) {
-	return callAIChatCompletionTextInternal(apiKey, apiURL, requestData, timeoutSeconds, false)
+func callAIChatCompletionFullTextWithTimeout(apiKey, apiURL, sessionHeader string, requestData map[string]interface{}, timeoutSeconds int) (string, error) {
+	return callAIChatCompletionTextInternal(apiKey, apiURL, sessionHeader, requestData, timeoutSeconds, false)
 }
 
-func callAIChatCompletionTextInternal(apiKey, apiURL string, requestData map[string]interface{}, timeoutSeconds int, compact bool) (string, error) {
+func callAIChatCompletionTextInternal(apiKey, apiURL, sessionHeader string, requestData map[string]interface{}, timeoutSeconds int, compact bool) (string, error) {
 	if apiKey == "" || apiURL == "" {
 		return "", fmt.Errorf("AI 配置缺失：请填写 AI API URL 和 AI API Key")
 	}
@@ -5252,6 +5259,9 @@ func callAIChatCompletionTextInternal(apiKey, apiURL string, requestData map[str
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
+	if sessionHeader = strings.TrimSpace(sessionHeader); sessionHeader != "" {
+		req.Header.Set(sessionHeader, aiExtraSessionHeaderValue())
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -5311,6 +5321,14 @@ func callAIChatCompletionTextInternal(apiKey, apiURL string, requestData map[str
 	return stripThinkingBlocks(content), nil
 }
 
+func aiExtraSessionHeaderValue() string {
+	var randomBytes [8]byte
+	if _, err := rand.Read(randomBytes[:]); err != nil {
+		return fmt.Sprintf("ses_%d", time.Now().UnixMilli())
+	}
+	return fmt.Sprintf("ses_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(randomBytes[:]))
+}
+
 func defaultAIProofreadPrompt() string {
 	return "你帮我处理一下现在正在撰写的文章内容，只整理排版、段落、错别字和标点，在不改变原意、语气、观点和事实的前提下适当优化自然语言表达与阅读流畅度，但禁止润色、扩写、缩写、重写观点或加入任何新内容。如果发现 Markdown 语法、链接、图片、代码块、HTML 或 Typecho 标签，务必保持原样，包括字符内容、顺序和所在位置，不要改写、移动、删除或补全。直接输出整理后的全文。"
 }
@@ -5323,7 +5341,7 @@ func defaultAICommentModerationPrompt() string {
 	return "你是博客评论安全审核助手。请判断用户提交的评论是否属于垃圾评论、广告推广、无意义内容、政治内容、宗教内容，或包含 SQL 注入、XSS、命令注入、恶意脚本、漏洞利用、网络攻击载荷等技术攻击内容，以及攻击性、冒犯性、侮辱性言辞、人身攻击、辱骂、挑衅或威胁性表达。请只返回 0 到 9 的单个整数，不要解释，不要附加任何其他字符或内容：0 表示安全，例如正常的技术讨论、编程、服务器相关交流或普通意见表达；5 表示可疑或需要人工复核，例如语义不完整、内容明显异常、疑似引战、轻度冒犯、阴阳怪气、带挑衅意味，或上下文不足暂时无法确认是否恶意；9 表示确认属于垃圾评论、广告推广、政治内容、宗教内容、无意义内容、技术攻击内容，或包含攻击性、冒犯性、侮辱性言辞、人身攻击、辱骂、挑衅或威胁性表达。如果输入内容包含俄文、阿拉伯文或其他非中文、非英文内容，请评分为 9。"
 }
 
-func proofreadPostTextWithAI(text string, apiKey string, apiURL string, model string, prompt string, maxTokens int, timeoutSeconds int) (string, error) {
+func proofreadPostTextWithAI(text string, apiKey string, apiURL string, sessionHeader string, model string, prompt string, maxTokens int, timeoutSeconds int) (string, error) {
 	if apiKey == "" || apiURL == "" || model == "" {
 		return "", fmt.Errorf("AI 校稿配置缺失：请填写 AI API URL、AI Model 和 AI API Key")
 	}
@@ -5351,7 +5369,7 @@ func proofreadPostTextWithAI(text string, apiKey string, apiURL string, model st
 			"temperature": 0,
 		}
 
-		content, err := callAIChatCompletionFullTextWithTimeout(apiKey, apiURL, requestData, timeoutSeconds)
+		content, err := callAIChatCompletionFullTextWithTimeout(apiKey, apiURL, sessionHeader, requestData, timeoutSeconds)
 		if err == nil {
 			if strings.TrimSpace(content) == "" {
 				return "", fmt.Errorf("AI 校稿结果为空")
@@ -5370,7 +5388,7 @@ func proofreadPostTextWithAI(text string, apiKey string, apiURL string, model st
 	return "", fmt.Errorf("AI 校稿失败")
 }
 
-func chatPostWithAI(messages []map[string]string, apiKey string, apiURL string, model string, maxTokens int, timeoutSeconds int) (string, error) {
+func chatPostWithAI(messages []map[string]string, apiKey string, apiURL string, sessionHeader string, model string, maxTokens int, timeoutSeconds int) (string, error) {
 	if apiKey == "" || apiURL == "" || model == "" {
 		return "", fmt.Errorf("AI 对话配置缺失：请填写 AI API URL、AI Model 和 AI API Key")
 	}
@@ -5389,7 +5407,7 @@ func chatPostWithAI(messages []map[string]string, apiKey string, apiURL string, 
 			"max_tokens":  requestMaxTokens,
 			"temperature": 0.7,
 		}
-		content, err := callAIChatCompletionFullTextWithTimeout(apiKey, apiURL, requestData, timeoutSeconds)
+		content, err := callAIChatCompletionFullTextWithTimeout(apiKey, apiURL, sessionHeader, requestData, timeoutSeconds)
 		if err == nil {
 			if strings.TrimSpace(content) == "" {
 				return "", fmt.Errorf("AI 对话结果为空")
@@ -5420,7 +5438,7 @@ func isAITokenLimitError(err error) bool {
 		strings.Contains(msg, "too many tokens")
 }
 
-func checkSpamAITestComment(words string, apiKey string, apiURL string, model string, prompt string, timeoutSeconds int) (int, error) {
+func checkSpamAITestComment(words string, apiKey string, apiURL string, sessionHeader string, model string, prompt string, timeoutSeconds int) (int, error) {
 	if apiKey == "" || apiURL == "" || model == "" {
 		return 0, fmt.Errorf("AI 检测配置缺失：请填写 AI API URL、AI Model 和 AI API Key")
 	}
@@ -5441,7 +5459,7 @@ func checkSpamAITestComment(words string, apiKey string, apiURL string, model st
 		"temperature": 0,
 	}
 
-	content, err := callAIChatCompletionTextWithTimeout(apiKey, apiURL, requestData, timeoutSeconds)
+	content, err := callAIChatCompletionTextWithTimeout(apiKey, apiURL, sessionHeader, requestData, timeoutSeconds)
 	if err != nil {
 		return 0, fmt.Errorf("AI 检测失败: %w", err)
 	}
@@ -5453,7 +5471,7 @@ func checkSpamAITestComment(words string, apiKey string, apiURL string, model st
 	return score, nil
 }
 
-func analyzeCloudflareAttackType(apiKey, apiURL, model string, logs []cloudflareAccessLogItem) (string, error) {
+func analyzeCloudflareAttackType(apiKey, apiURL, sessionHeader, model string, logs []cloudflareAccessLogItem) (string, error) {
 	if apiKey == "" || apiURL == "" || model == "" {
 		return "未配置 AI，未生成攻击类型说明。", nil
 	}
@@ -5482,7 +5500,7 @@ func analyzeCloudflareAttackType(apiKey, apiURL, model string, logs []cloudflare
 		"temperature": 0,
 	}
 
-	content, err := callAIChatCompletionText(apiKey, apiURL, requestData)
+	content, err := callAIChatCompletionText(apiKey, apiURL, sessionHeader, requestData)
 	if err != nil {
 		return "", err
 	}

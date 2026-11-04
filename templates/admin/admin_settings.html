@@ -899,6 +899,12 @@
                                 <input type="text" name="grokApiKey" value="{{.GrokApiKey}}" placeholder="sk-...">
                             </div>
                             <div class="form-group">
+                                <label>额外会话头</label>
+                                <span class="label-desc">可选。填写请求头名称（如 x-opencode-session），请求时会附加时间戳随机值；留空则不添加。</span>
+                                <input type="text" name="aiExtraSessionHeader" value="{{.AiExtraSessionHeader}}"
+                                    placeholder="x-opencode-session">
+                            </div>
+                            <div class="form-group">
                                 <label>AI 检测超时 (秒)</label>
                                 <input type="number" name="aiTimeoutSeconds" value="{{.AiTimeoutSeconds}}" min="1"
                                     required>
@@ -1422,6 +1428,7 @@
                     const apiUrl = document.querySelector('input[name="aiApiUrl"]').value.trim();
                     const model = document.querySelector('input[name="aiModel"]').value.trim();
                     const apiKey = document.querySelector('input[name="grokApiKey"]').value.trim();
+                    const extraSessionHeader = document.querySelector('input[name="aiExtraSessionHeader"]').value.trim();
                     const timeoutSeconds = document.querySelector('input[name="aiTimeoutSeconds"]').value.trim();
                     const prompt = document.querySelector('textarea[name="aiCommentPrompt"]').value.trim();
                     const testContent = readTestContent();
@@ -1430,6 +1437,7 @@
                     formData.append('aiApiUrl', apiUrl);
                     formData.append('aiModel', model);
                     formData.append('grokApiKey', apiKey);
+                    formData.append('aiExtraSessionHeader', extraSessionHeader);
                     formData.append('aiTimeoutSeconds', timeoutSeconds);
                     formData.append('aiCommentPrompt', prompt);
                     formData.append('aiTestContent', testContent);

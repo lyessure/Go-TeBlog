@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -1496,7 +1498,8 @@ func main() {
 			if prompt == "" {
 				prompt = defaultAICommentModerationPrompt()
 			}
-			score, err := checkSpamAI(words, apiKey, apiUrl, model, prompt, timeoutSeconds)
+			extraSessionHeader := strings.TrimSpace(getOption(db, "aiExtraSessionHeader", ""))
+			score, err := checkSpamAI(words, apiKey, apiUrl, extraSessionHeader, model, prompt, timeoutSeconds)
 			if err != nil {
 				log.Printf("Comment AI detection failed: cid=%d ip=%s failClosed=%t error=%v", cid, ip, failClosed, err)
 			} else {
@@ -2844,7 +2847,15 @@ func defaultAICommentModerationPrompt() string {
 	return "你是博客评论安全审核助手。请判断用户提交的评论是否属于垃圾评论、广告推广、无意义内容、政治内容、宗教内容，或包含 SQL 注入、XSS、命令注入、恶意脚本、漏洞利用、网络攻击载荷等技术攻击内容，以及攻击性、冒犯性、侮辱性言辞、人身攻击、辱骂、挑衅或威胁性表达。请只返回 0 到 9 的单个整数，不要解释，不要附加任何其他字符或内容：0 表示安全，例如正常的技术讨论、编程、服务器相关交流或普通意见表达；5 表示可疑或需要人工复核，例如语义不完整、内容明显异常、疑似引战、轻度冒犯、阴阳怪气、带挑衅意味，或上下文不足暂时无法确认是否恶意；9 表示确认属于垃圾评论、广告推广、政治内容、宗教内容、无意义内容、技术攻击内容，或包含攻击性、冒犯性、侮辱性言辞、人身攻击、辱骂、挑衅或威胁性表达。如果输入内容包含俄文、阿拉伯文或其他非中文、非英文内容，请评分为 9。"
 }
 
-func checkSpamAI(words string, apiKey string, apiUrl string, model string, prompt string, timeoutSeconds int) (int, error) {
+func aiExtraSessionHeaderValue() string {
+	var randomBytes [8]byte
+	if _, err := rand.Read(randomBytes[:]); err != nil {
+		return fmt.Sprintf("ses_%d", time.Now().UnixMilli())
+	}
+	return fmt.Sprintf("ses_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(randomBytes[:]))
+}
+
+func checkSpamAI(words string, apiKey string, apiUrl string, sessionHeader string, model string, prompt string, timeoutSeconds int) (int, error) {
 	if apiKey == "" || apiUrl == "" || model == "" {
 		return 0, fmt.Errorf("ai moderation config missing")
 	}
@@ -2876,6 +2887,9 @@ func checkSpamAI(words string, apiKey string, apiUrl string, model string, promp
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
+	if sessionHeader = strings.TrimSpace(sessionHeader); sessionHeader != "" {
+		req.Header.Set(sessionHeader, aiExtraSessionHeaderValue())
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
