@@ -2667,17 +2667,19 @@ func getRecentComments(db *sql.DB, catSlug string) []Comment {
 		// Only from posts in this category
 		rows, err = db.Query(`SELECT c.coid, c.cid, c.author, c.text, c.created 
                                FROM typecho_comments c
+                               JOIN typecho_contents p ON c.cid = p.cid
                                JOIN typecho_relationships r ON c.cid = r.cid
                                JOIN typecho_metas m ON r.mid = m.mid
-                               WHERE c.status='approved' AND c.type='comment' AND m.type='category' AND m.slug=?
+                               WHERE c.status='approved' AND c.type='comment' AND p.type='post' AND p.status='publish' AND m.type='category' AND m.slug=?
                                ORDER BY c.created DESC LIMIT ?`, catSlug, limit)
 	} else {
 		// Publicly visible posts only (homepage allowed & not offline)
-		rows, err = db.Query(`SELECT coid, cid, author, text, created 
-                              FROM typecho_comments 
-                              WHERE status='approved' AND type='comment'
-                              AND cid NOT IN (SELECT cid FROM typecho_relationships r JOIN go_category_settings s ON r.mid = s.mid WHERE s.show_on_home = 0 OR s.is_offline = 1)
-                              ORDER BY created DESC LIMIT ?`, limit)
+		rows, err = db.Query(`SELECT c.coid, c.cid, c.author, c.text, c.created 
+                              FROM typecho_comments c
+                              JOIN typecho_contents p ON c.cid = p.cid
+                              WHERE c.status='approved' AND c.type='comment' AND p.type='post' AND p.status='publish'
+                              AND c.cid NOT IN (SELECT cid FROM typecho_relationships r JOIN go_category_settings s ON r.mid = s.mid WHERE s.show_on_home = 0 OR s.is_offline = 1)
+                              ORDER BY c.created DESC LIMIT ?`, limit)
 	}
 
 	if err != nil {
